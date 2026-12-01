@@ -1102,21 +1102,25 @@
         return;
       }
       try {
-        const { error } = await supabaseClient.functions.invoke("admin-manage-accounts", {
-          body: {
-            action: "update-account",
-            accountId,
-            newUsername: newUsername.trim(),
-            newEmail: newEmail.trim()
-          }
-        });
-        if (error) {
-          const { error: profileError } = await supabaseClient
-            .from("profiles")
-            .update({ username: newUsername.trim().toLowerCase() })
-            .eq("id", accountId);
-          if (profileError) {
-            throw profileError;
+        const normalizedUsername = newUsername.trim().toLowerCase();
+        const { error: profileError } = await supabaseClient
+          .from("profiles")
+          .update({ username: normalizedUsername })
+          .eq("id", accountId);
+        if (profileError) {
+          throw profileError;
+        }
+        if (newEmail.trim()) {
+          const { error } = await supabaseClient.functions.invoke("admin-manage-accounts", {
+            body: {
+              action: "update-account",
+              accountId,
+              newUsername: normalizedUsername,
+              newEmail: newEmail.trim()
+            }
+          });
+          if (error) {
+            throw error;
           }
         }
         document.querySelector("#admin-panel-message").textContent =
@@ -1163,27 +1167,19 @@
       }
 
       try {
-        const { data, error } = await supabaseClient.functions.invoke("admin-manage-accounts", {
-          body: { action: "list" }
-        });
-        let accounts = null;
-        if (!error && data?.accounts) {
-          accounts = data.accounts;
-        } else {
-          const fallback = await supabaseClient
-            .from("profiles")
-            .select("id, username, created_at")
-            .eq("role", "player")
-            .order("username");
-          if (fallback.error) {
-            throw fallback.error;
-          }
-          accounts = fallback.data.map(account => ({
-            ...account,
-            email: "",
-            disabled: false
-          }));
+        const directProfiles = await supabaseClient
+          .from("profiles")
+          .select("id, username, created_at")
+          .eq("role", "player")
+          .order("username");
+        if (directProfiles.error) {
+          throw directProfiles.error;
         }
+        let accounts = directProfiles.data.map(account => ({
+          ...account,
+          email: "",
+          disabled: false
+        }));
         if (!accounts.length) {
           message.textContent = "No player accounts have been created yet.";
           return;
