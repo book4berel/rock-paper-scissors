@@ -167,6 +167,16 @@
       font: inherit;
       cursor: pointer;
     }
+    #manage-accounts {
+      padding: .45rem .7rem;
+      border: 1px solid var(--accent-bright);
+      border-radius: .7rem;
+      background: var(--button-bg);
+      color: #fff;
+      font: inherit;
+      cursor: pointer;
+    }
+    .profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; }
     .admin-panel { padding: .9rem; border: 1px solid var(--panel-border); border-radius: .9rem; text-align: left; }
     .admin-panel h2 { margin: 0 0 .4rem; color: var(--accent-bright); font-size: 1.25rem; }
     .admin-panel-note { margin: 0 0 .8rem; color: var(--text-muted); font-size: .85rem; }
@@ -426,7 +436,10 @@
     <section id="home-screen" class="home-actions" aria-label="Choose a game mode" hidden>
       <div class="profile-bar">
         <p id="profile-greeting"></p>
-        <button id="switch-account" type="button">Switch account</button>
+        <div class="profile-actions">
+          <button id="manage-accounts" type="button" hidden>Manage player accounts</button>
+          <button id="switch-account" type="button">Switch account</button>
+        </div>
       </div>
       <section id="admin-panel" class="admin-panel" aria-labelledby="admin-panel-heading" hidden>
         <h2 id="admin-panel-heading">Admin: account management</h2>
@@ -1134,6 +1147,8 @@
       const panel = document.querySelector("#admin-panel");
       const list = document.querySelector("#admin-user-list");
       const message = document.querySelector("#admin-panel-message");
+      const manageButton = document.querySelector("#manage-accounts");
+      manageButton.hidden = !activeProfileIsAdmin;
       panel.hidden = !activeProfileIsAdmin;
       list.replaceChildren();
       message.textContent = "";
@@ -1438,6 +1453,15 @@
         document.querySelector("#profile-password-confirm").value = "";
       } finally {
         submitButton.disabled = false;
+      }
+    });
+
+    document.querySelector("#manage-accounts").addEventListener("click", async () => {
+      const panel = document.querySelector("#admin-panel");
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) {
+        await renderAdminProfiles();
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
       }
     });
 
