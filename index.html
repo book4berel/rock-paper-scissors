@@ -173,6 +173,8 @@
     .admin-users { display: grid; gap: .6rem; }
     .admin-user-card { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: center; padding: .7rem; border: 1px solid var(--surface-border); border-radius: .7rem; background: var(--surface-bg); }
     .admin-user-card strong { overflow-wrap: anywhere; }
+    .admin-user-details { color: var(--text-muted); font-size: .8rem; }
+    .admin-user-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; }
     .admin-user-card button { padding: .45rem .6rem; border: 1px solid var(--panel-border); border-radius: .6rem; background: var(--button-bg); color: #fff; font: inherit; cursor: pointer; }
     .admin-message { min-height: 1rem; margin: .5rem 0 0; color: var(--text-muted); font-size: .8rem; }
     /* Label above the choice buttons */
@@ -428,7 +430,7 @@
       </div>
       <section id="admin-panel" class="admin-panel" aria-labelledby="admin-panel-heading" hidden>
         <h2 id="admin-panel-heading">Admin: account management</h2>
-        <p class="admin-panel-note">View player accounts and reset any account password.</p>
+        <p class="admin-panel-note">View, edit, reset, disable, or enable player accounts.</p>
         <div id="admin-user-list" class="admin-users"></div>
         <p id="admin-panel-message" class="admin-message" role="status" aria-live="polite"></p>
       </section>
@@ -1074,6 +1076,60 @@
       }
     }
 
+    async function updatePlayerAccount(accountId, username, email) {
+      const newUsername = window.prompt(`Edit username for ${username}:`, username);
+      if (newUsername === null) {
+        return;
+      }
+      const newEmail = window.prompt(`Edit email for ${username}:`, email || "");
+      if (newEmail === null) {
+        return;
+      }
+      if (!window.confirm(`Save changes to ${username}'s username and email?`)) {
+        return;
+      }
+      try {
+        const { error } = await supabaseClient.functions.invoke("admin-manage-accounts", {
+          body: {
+            action: "update-account",
+            accountId,
+            newUsername: newUsername.trim(),
+            newEmail: newEmail.trim()
+          }
+        });
+        if (error) {
+          throw error;
+        }
+        document.querySelector("#admin-panel-message").textContent =
+          `${username}'s account was updated.`;
+        await renderAdminProfiles();
+      } catch (error) {
+        document.querySelector("#admin-panel-message").textContent =
+          `Account could not be updated: ${error.message}`;
+      }
+    }
+
+    async function setPlayerAccountDisabled(accountId, username, disabled) {
+      const actionText = disabled ? "disable" : "enable";
+      if (!window.confirm(`${actionText === "disable" ? "Disable" : "Enable"} ${username}'s account?`)) {
+        return;
+      }
+      try {
+        const { error } = await supabaseClient.functions.invoke("admin-manage-accounts", {
+          body: { action: "set-disabled", accountId, disabled }
+        });
+        if (error) {
+          throw error;
+        }
+        document.querySelector("#admin-panel-message").textContent =
+          `${username}'s account was ${disabled ? "disabled" : "enabled"}.`;
+        await renderAdminProfiles();
+      } catch (error) {
+        document.querySelector("#admin-panel-message").textContent =
+          `Account status could not be changed: ${error.message}`;
+      }
+    }
+
     async function renderAdminProfiles() {
       const panel = document.querySelector("#admin-panel");
       const list = document.querySelector("#admin-user-list");
@@ -1099,14 +1155,32 @@
         for (const account of data.accounts) {
           const card = document.createElement("article");
           card.className = "admin-user-card";
+          const identity = document.createElement("div");
           const name = document.createElement("strong");
           name.textContent = account.username;
+          const details = document.createElement("div");
+          details.className = "admin-user-details";
+          details.textContent = `${account.email || "No email"} - ${account.disabled ? "Disabled" : "Active"}`;
+          identity.append(name, details);
+          const actions = document.createElement("div");
+          actions.className = "admin-user-actions";
+          const editButton = document.createElement("button");
+          editButton.type = "button";
+          editButton.textContent = "Edit";
+          editButton.addEventListener("click", () =>
+            updatePlayerAccount(account.id, account.username, account.email));
           const resetButton = document.createElement("button");
           resetButton.type = "button";
           resetButton.textContent = "Reset password";
           resetButton.addEventListener("click", () =>
             resetProfilePassword(account.id, account.username));
-          card.append(name, resetButton);
+          const statusButton = document.createElement("button");
+          statusButton.type = "button";
+          statusButton.textContent = account.disabled ? "Enable" : "Disable";
+          statusButton.addEventListener("click", () =>
+            setPlayerAccountDisabled(account.id, account.username, !account.disabled));
+          actions.append(editButton, resetButton, statusButton);
+          card.append(identity, actions);
           list.append(card);
         }
       } catch (error) {
