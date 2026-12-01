@@ -187,6 +187,11 @@
     .admin-user-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; }
     .admin-user-card button { padding: .45rem .6rem; border: 1px solid var(--panel-border); border-radius: .6rem; background: var(--button-bg); color: #fff; font: inherit; cursor: pointer; }
     .admin-message { min-height: 1rem; margin: .5rem 0 0; color: var(--text-muted); font-size: .8rem; }
+    .admin-edit-dialog { width: min(32rem, calc(100vw - 2rem)); border: 1px solid var(--panel-border); border-radius: 1rem; background: var(--panel-bg); color: var(--text-strong); }
+    .admin-edit-dialog::backdrop { background: rgba(10, 8, 24, .75); }
+    .admin-edit-form { display: grid; gap: .7rem; }
+    .admin-edit-form input { width: 100%; padding: .65rem .75rem; border: 1px solid var(--surface-border); border-radius: .6rem; background: var(--surface-bg); color: #fff; font: inherit; }
+    .admin-edit-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .2rem; }
     /* Label above the choice buttons */
     .prompt { margin: 0 0 .8rem; color: var(--text-strong); font-weight: 700; }
     /* Stacks the home-page mode buttons with space between them */
@@ -447,6 +452,22 @@
         <div id="admin-user-list" class="admin-users"></div>
         <p id="admin-panel-message" class="admin-message" role="status" aria-live="polite"></p>
       </section>
+      <dialog id="admin-edit-dialog" class="admin-edit-dialog">
+        <form id="admin-edit-form" class="admin-edit-form" method="dialog">
+          <h2>Edit player account</h2>
+          <label for="admin-edit-username">Username</label>
+          <input id="admin-edit-username" name="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_-]{3,24}" required>
+          <label for="admin-edit-email">Email</label>
+          <input id="admin-edit-email" name="email" type="email" maxlength="254">
+          <label for="admin-edit-password">New password (leave blank to keep it)</label>
+          <input id="admin-edit-password" name="password" type="password" minlength="8" autocomplete="new-password">
+          <p id="admin-edit-message" class="admin-message" role="status" aria-live="polite"></p>
+          <div class="admin-edit-actions">
+            <button id="admin-edit-cancel" type="button">Cancel</button>
+            <button type="submit">Save account</button>
+          </div>
+        </form>
+      </dialog>
       <details class="settings-menu">
         <summary>Settings</summary>
         <div class="settings-content">
@@ -1089,46 +1110,54 @@
       }
     }
 
-    async function updatePlayerAccount(accountId, username, email) {
-      const newUsername = window.prompt(`Edit username for ${username}:`, username);
-      if (newUsername === null) {
+    let adminEditingAccount = null;
+
+    function openAdminAccountEditor(account) {
+      adminEditingAccount = account;
+      document.querySelector("#admin-edit-username").value = account.username;
+      document.querySelector("#admin-edit-email").value = account.email || "";
+      document.querySelector("#admin-edit-password").value = "";
+      document.querySelector("#admin-edit-message").textContent = "";
+      document.querySelector("#admin-edit-dialog").showModal();
+      document.querySelector("#admin-edit-username").focus();
+    }
+
+    async function saveAdminAccountEdit(event) {
+      event.preventDefault();
+      if (!adminEditingAccount) {
         return;
       }
-      const newEmail = window.prompt(`Edit email for ${username}:`, email || "");
-      if (newEmail === null) {
-        return;
-      }
-      if (!window.confirm(`Save changes to ${username}'s username and email?`)) {
+      const normalizedUsername = document.querySelector("#admin-edit-username").value.trim().toLowerCase();
+      const newEmail = document.querySelector("#admin-edit-email").value.trim();
+      const newPassword = document.querySelector("#admin-edit-password").value;
+      const message = document.querySelector("#admin-edit-message");
+      if (!/^[a-zA-Z0-9_-]{3,24}$/.test(normalizedUsername)) {
+        message.textContent = "Username must be 3-24 letters, numbers, underscores, or hyphens.";
         return;
       }
       try {
-        const normalizedUsername = newUsername.trim().toLowerCase();
         const { error: profileError } = await supabaseClient
           .from("profiles")
           .update({ username: normalizedUsername })
-          .eq("id", accountId);
+          .eq("id", adminEditingAccount.id);
         if (profileError) {
           throw profileError;
         }
-        if (newEmail.trim()) {
-          const { error } = await supabaseClient.functions.invoke("admin-manage-accounts", {
-            body: {
-              action: "update-account",
-              accountId,
-              newUsername: normalizedUsername,
-              newEmail: newEmail.trim()
-            }
-          });
-          if (error) {
-            throw error;
-          }
+
+        if (newEmail || newPassword) {
+          const body = { action: "update-account", accountId: adminEditingAccount.id, newUsername: normalizedUsername };
+          if (newEmail) body.newEmail = newEmail;
+          if (newPassword) body.newPassword = newPassword;
+          const { error } = await supabaseClient.functions.invoke("admin-manage-accounts", { body });
+          if (error) throw error;
         }
+        document.querySelector("#admin-edit-dialog").close();
         document.querySelector("#admin-panel-message").textContent =
-          `${username}'s account was updated.`;
+          `${adminEditingAccount.username}'s account was updated.`;
+        adminEditingAccount = null;
         await renderAdminProfiles();
       } catch (error) {
-        document.querySelector("#admin-panel-message").textContent =
-          `Account could not be updated: ${error.message}`;
+        message.textContent = `Account could not be updated: ${error.message}`;
       }
     }
 
@@ -1200,7 +1229,7 @@
           editButton.type = "button";
           editButton.textContent = "Edit";
           editButton.addEventListener("click", () =>
-            updatePlayerAccount(account.id, account.username, account.email));
+            openAdminAccountEditor(account));
           const resetButton = document.createElement("button");
           resetButton.type = "button";
           resetButton.textContent = "Reset password";
@@ -1480,6 +1509,12 @@
         await renderAdminProfiles();
         panel.scrollIntoView({ behavior: "smooth", block: "start" });
       }
+    });
+
+    document.querySelector("#admin-edit-form").addEventListener("submit", saveAdminAccountEdit);
+    document.querySelector("#admin-edit-cancel").addEventListener("click", () => {
+      document.querySelector("#admin-edit-dialog").close();
+      adminEditingAccount = null;
     });
 
     document.querySelector("#switch-account").addEventListener("click", async () => {
