@@ -1111,7 +1111,13 @@
           }
         });
         if (error) {
-          throw error;
+          const { error: profileError } = await supabaseClient
+            .from("profiles")
+            .update({ username: newUsername.trim().toLowerCase() })
+            .eq("id", accountId);
+          if (profileError) {
+            throw profileError;
+          }
         }
         document.querySelector("#admin-panel-message").textContent =
           `${username}'s account was updated.`;
@@ -1160,14 +1166,29 @@
         const { data, error } = await supabaseClient.functions.invoke("admin-manage-accounts", {
           body: { action: "list" }
         });
-        if (error) {
-          throw error;
+        let accounts = null;
+        if (!error && data?.accounts) {
+          accounts = data.accounts;
+        } else {
+          const fallback = await supabaseClient
+            .from("profiles")
+            .select("id, username, created_at")
+            .eq("role", "player")
+            .order("username");
+          if (fallback.error) {
+            throw fallback.error;
+          }
+          accounts = fallback.data.map(account => ({
+            ...account,
+            email: "",
+            disabled: false
+          }));
         }
-        if (!data.accounts.length) {
+        if (!accounts.length) {
           message.textContent = "No player accounts have been created yet.";
           return;
         }
-        for (const account of data.accounts) {
+        for (const account of accounts) {
           const card = document.createElement("article");
           card.className = "admin-user-card";
           const identity = document.createElement("div");
